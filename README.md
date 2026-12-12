@@ -1,35 +1,28 @@
 # AssetBundleLoadingTools
-A Beat Saber library that adds utilities to alleviate various problems caused by the Unity 2021 upgrade:
-- In Unity 2020+, UnityEvents have [a new field that can be exploited to execute arbitrary code](https://blog.includesecurity.com/2021/06/hacking-unity-games-malicious-unity-game-objects/)
-- Because of the change from `Single Pass` to `Single Pass Instanced`, all previously compiled shaders do not show up properly ingame
+A Beat Saber library that adds utilities to alleviate various problems caused by Unity upgrades.
 
 # Features
-- Automatically harmony patches `UnityEvent`s to be safe when loaded. If you're maintaining a Beat Saber mod that loads any sort of user-generated AssetBundles, it is **VERY IMPORTANT** you add this library as a dependency to avoid malicious assetbundles from executing code.
-
-- API for fixing broken shaders on AssetBundles built without `Single Pass Instanced` support. Fixes are provided using pre-built `.shaderbundle` files that contain common shaders. Unfortunately, not every shader can be fixed using this method, especially shaders built for a specific purpose or a specific model.
-
-- Easy-to-use `.unitypackage` for exporting `.shaderbundle` files from existing Unity projects & GameObjects.
-
-- Support for auto-updating `.shaderbundle` files when a new public bundle is added to this git repository.
-
-- Fairly verbose `ShaderDebugging` config option that details exactly what shaders are being loaded at runtime, if they're supported, and any differences between the same shader detected in the `.shaderbundle` library, if found.
+- Automatically harmony patches `UnityEvent`s to be safe when loaded. If you're maintaining a Beat Saber mod that loads any sort of user-generated AssetBundles, it is **VERY IMPORTANT** you add this library as a dependency to avoid malicious asset bundles from executing code. In Unity 2020+, UnityEvents have [a new field that can be exploited to execute arbitrary code](https://blog.includesecurity.com/2021/06/hacking-unity-games-malicious-unity-game-objects/).
+- A toggle to switch between Single Pass Instanced (SPI) and Multi-Pass XR rendering.
+- Utilities to help load asset bundles using [C#'s task-based asynchronous pattern (`async`/`await`)](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap).
 
 # Usage
+> [!IMPORTANT]
+> The public `ShaderRepair` API is retained for downstream compatibility after the transition from BiRP to URP. The current implementation does not replace shaders; until a URP-compatible solution is implemented, `AllShadersReplaced` is `false` and `MissingShaderNames` contains the names of the shaders encountered.
+
 ### Example Usage
 ```csharp
 using AssetBundleLoadingTools.Utilities;
-using AssetBundleLoadingTools.Models.Shaders;
 
 var assetBundle = await AssetBundleExtensions.LoadFromFileAsync(bundlePath);
 var gameObject = await AssetBundleExtensions.LoadAssetAsync<GameObject>(assetName);
-// Fix shaders by comparing against .shaderbundle library 
 var replacementInfo = await ShaderRepair.FixShadersOnGameObjectAsync(gameObject);
 
 // Handle replacement information
 if (!replacementInfo.AllShadersReplaced)
 {
-    // Not all shaders could be converted. Handle this however you feel is appropriate
-    // replacementInfo.MissingShaderNames will let you display the list of shaders that failed to load
+    // No URP-compatible shader replacement is implemented yet.
+    // MissingShaderNames contains the shader names that could not be replaced.
 }
 ```
 
@@ -40,11 +33,13 @@ using AssetBundleLoadingTools.Models.Shaders;
 
 // Some models have custom types that aren't renderers and contain a material
 // For example, custom sabers have CustomTrails with a TrailRenderer property
-// These can't be automatically found with FixShadersOnGameObject, and it's your reponsibility to manually provide them
+// These can't be automatically found with FixShadersOnGameObject, and it's
+// your responsibility to manually provide them.
 
-// IMPORTANT: Always call only *one* ShaderRepair method for each gameobject.
-// If you call FixShadersOnGameObject on a saber then FixShaderOnMaterial on the saber's trails, 
-// the second call is missing important material context from the first call
+// IMPORTANT: Always call only *one* ShaderRepair method for each GameObject.
+// If you call FixShadersOnGameObject on a saber then FixShaderOnMaterial on
+// the saber's trails, the second call is missing important material context
+// from the first call.
 
 var assetBundle = await AssetBundleExtensions.LoadFromFileAsync(bundlePath);
 var gameObject = await AssetBundleExtensions.LoadAssetAsync<GameObject>(assetName);
@@ -60,29 +55,28 @@ foreach (var customTrail in gameObject.GetComponentsInChildren<CustomTrail>(true
     }
 }
 
-// Fix shaders by comparing against .shaderbundle library 
 var replacementInfo = await ShaderRepair.FixShadersOnMaterialsAsync(materials);
 ```
 
 ### Synchronous Usage
 ```csharp
 using AssetBundleLoadingTools.Utilities;
-using AssetBundleLoadingTools.Models.Shaders;
 
-// NOTE: Although the library contains synchronous methods for everything, it's discouraged
-// Please use async for model loading & shader replacement whenever possible
-// Large models may involve loading a lot of shaders and can cause noticable lag spikes
+// NOTE: Although the library contains synchronous methods for everything, it's
+// discouraged. Please use async for model loading & shader replacement
+// whenever possible. Large models may involve loading a lot of shaders and can
+// cause noticeable lag spikes.
 
 var assetBundle = AssetBundle.LoadFromFile(bundlePath);
 var gameObject = assetBundle.LoadAsset<GameObject>(assetName);
- // Fix shaders by comparing against .shaderbundle library
 var replacementInfo = ShaderRepair.FixShadersOnGameObject(gameObject);
 ```
 ### AssetBundleExtensions
 ```csharp
 using AssetBundleLoadingTools.Utilities;
 
-// AssetBundleLoadingTools contains some extensions to make awaiting AssetBundles and assets easier
+// AssetBundleLoadingTools contains some extensions to make awaiting
+// AssetBundles and assets easier.
 await AssetBundleExtensions.LoadFromFileAsync(path); 
 await AssetBundleExtensions.LoadFromMemoryAsync(bytes); 
 await AssetBundleExtensions.LoadFromStreamAsync(stream); 
@@ -96,10 +90,11 @@ await AssetBundleExtensions.LoadAssetAsync<Material>(assetBundle, materialAssetN
 ```csharp
 using AssetBundleLoadingTools.Utilities;
 
-// ShaderRepair contains multiple ways to fix shaders in legacy AssetBundles
-// IMPORTANT: Always call only *one* ShaderRepair method for each gameobject.
-// If you call FixShadersOnGameObject on a saber then FixShaderOnMaterial on the saber's trails, 
-// the second call is missing important material context from the first call
+// ShaderRepair contains multiple ways to fix shaders in legacy AssetBundles.
+// IMPORTANT: Always call only *one* ShaderRepair method for each GameObject.
+// If you call FixShadersOnGameObject on a saber then FixShaderOnMaterial on
+// the saber's trails, the second call is missing important material context
+// from the first call.
 
 // Async
 await ShaderRepair.FixShadersOnGameObjectAsync(gameObject);
@@ -113,9 +108,5 @@ ShaderRepair.FixShaderOnMaterial(material);
 ```
 
 # TODO:
-- Reformat project so only the absolute necessities (some public APIs in Utilities) are static (maybe use DI too)
-- Upgrade `.shaderbundle` "web service" from requesting GitHub to actual proper web service
-- Add multiple types of default "invalid" shaders and a config option to toggle between. Current is just invisible
-- Add ShaderBundleExporter `.unitypackage` to repo, preferably in a dev Unity Project
-- Look into ThryEditor compatibilty for ShaderBundleExporter
-- Make ShaderBundleExporter export all models with fixed shaders by default when installed (sabers, platforms, etc)
+- Reformat project so only the absolute necessities (some public APIs in Utilities) are static (maybe use DI too).
+- Implement URP-compatible shader fixing and/or replacement.
