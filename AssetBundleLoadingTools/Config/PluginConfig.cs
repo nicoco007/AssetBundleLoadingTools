@@ -14,6 +14,8 @@ namespace AssetBundleLoadingTools.Config
 
         public virtual bool EnableLegacyGrabPass { get; set; } = false;
 
+        public virtual bool EnableLegacyLighting { get; set; } = false;
+
         /// <summary>
         /// Gets the features that the current settings enable, leaving out those that don't apply because something they need is off.
         /// </summary>
@@ -22,7 +24,8 @@ namespace AssetBundleLoadingTools.Config
             if (!EnableLegacyShaderSupport) return LegacyShaderFeatures.None;
 
             return LegacyShaderFeatures.LegacyShaderSupport
-                | (EnableLegacyGrabPass ? LegacyShaderFeatures.GrabPass : 0);
+                | (EnableLegacyGrabPass ? LegacyShaderFeatures.GrabPass : 0)
+                | (EnableLegacyLighting ? LegacyShaderFeatures.Lighting : 0);
         }
 
         public virtual void Changed()

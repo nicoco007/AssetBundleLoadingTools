@@ -22,5 +22,10 @@ namespace AssetBundleLoadingTools.Models.Shaders
         /// GrabPass, which gives shaders what's behind them on the screen.
         /// </summary>
         GrabPass = 1 << 1,
+
+        /// <summary>
+        /// Lighting from Unity's lights, like in the built-in render pipeline.
+        /// </summary>
+        Lighting = 1 << 2,
     }
 }

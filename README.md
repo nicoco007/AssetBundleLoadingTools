@@ -32,7 +32,16 @@ This part supplies the screen texture that a shader requests with `GrabPass`. It
 - For a `GrabPass` with a texture name, it makes a copy immediately before each camera draws the first opaque object that uses that name. It makes a new copy immediately before the camera draws the first transparent object that uses that name. All other objects that use the same name use the most recent copy, also if they have a different shader. BiRP has the same behavior.
 - It ignores a `GrabPass` if the shader does not read its texture.
 
-For a shader that reads a `GrabPass` texture, only the first 4 passes are drawn. Each copy uses GPU time.
+For a shader that reads a `GrabPass` texture, only the first 4 passes are drawn, and the first 3 `ForwardAdd` passes. Each copy uses GPU time.
+
+### Lighting (off by default)
+This part supplies Unity lights to legacy shaders. It does these things:
+- It supplies the brightest directional light, the ambient color, and the light probes to `ForwardBase` passes.
+- It draws `ForwardAdd` passes one time for each other directional, point, or spot light. The brightest lights at the camera position have priority.
+- It obeys the culling mask of these other lights.
+- It uses the light falloff of URP, not the falloff of BiRP.
+
+The URP settings of the game control the maximum number of other lights. If they disable additional lights, `ForwardAdd` passes are not drawn. Light cookies and area lights are not supported.
 
 ### Limits
 - This feature operates only with Direct3D 11 and one specific version of Unity. If a game update changes the Unity version, this library must also be updated.
