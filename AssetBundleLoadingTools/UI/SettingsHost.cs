@@ -40,6 +40,7 @@ namespace AssetBundleLoadingTools.UI
                 Plugin.Config.EnableLegacyShaderSupport = value;
                 NotifyPropertyChanged(nameof(LegacyFeaturesInteractable));
                 NotifyPropertyChanged(nameof(EnableLegacyGrabPass));
+                NotifyPropertyChanged(nameof(EnableLegacyLighting));
             }
         }
 
@@ -50,6 +51,15 @@ namespace AssetBundleLoadingTools.UI
             set
             {
                 if (LegacyFeaturesInteractable) Plugin.Config.EnableLegacyGrabPass = value;
+            }
+        }
+
+        internal bool EnableLegacyLighting
+        {
+            get => LegacyFeaturesInteractable && Plugin.Config.EnableLegacyLighting;
+            set
+            {
+                if (LegacyFeaturesInteractable) Plugin.Config.EnableLegacyLighting = value;
             }
         }
 

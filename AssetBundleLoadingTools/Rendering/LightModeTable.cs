@@ -79,6 +79,9 @@ namespace AssetBundleLoadingTools.Rendering
         /// <summary>The LightModes of passes that URP has to draw. Those that don't have one are SRPDefaultUnlit.</summary>
         public static LightModeGroup Forward { get; } = new("Legacy Forward", 4, "SRPDefaultUnlit", "Always", "ForwardBase", "Vertex");
 
+        /// <summary>The LightModes of passes that are drawn for each additional light.</summary>
+        public static LightModeGroup ForwardAdd { get; } = new("Legacy ForwardAdd", 3, "ForwardAdd");
+
         public static void Install()
         {
             grow = (delegate* unmanaged[Cdecl]<byte*, void>)UnityPlayer.GetAddress(GrowOffset);
@@ -161,6 +164,7 @@ namespace AssetBundleLoadingTools.Rendering
             if (grabTextures.Count > 0) RemoveLightModes(subshader, passes, usesGrabPass);
 
             AddLightModes(subshader, passes, passCount, Forward, usesGrabPass);
+            AddLightModes(subshader, passes, passCount, ForwardAdd, usesGrabPass);
         }
 
         private static void AddTextureName(int name)
@@ -183,7 +187,7 @@ namespace AssetBundleLoadingTools.Rendering
             for (long i = 0; i < tableSize; i++)
             {
                 int lightMode = tableLightModes[i];
-                if ((usesGrabPass && Forward.Contains(lightMode)) || (tablePasses[i] >= 0 && IsGrabPass(passes, tablePasses[i]))) tableLightModes[i] = NoLightMode;
+                if ((usesGrabPass && (Forward.Contains(lightMode) || ForwardAdd.Contains(lightMode))) || (tablePasses[i] >= 0 && IsGrabPass(passes, tablePasses[i]))) tableLightModes[i] = NoLightMode;
             }
         }
 

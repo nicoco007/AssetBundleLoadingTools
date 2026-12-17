@@ -5,6 +5,7 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.Universal.Internal;
 
@@ -28,19 +29,23 @@ namespace AssetBundleLoadingTools.Rendering
 
         private static readonly Harmony harmony = new("com.legoandmars.assetbundleloadingtools.legacyshaders");
         private static readonly List<ShaderTagId> lightModes = [];
+        private static readonly List<ShaderTagId> additionalLightModes = [];
 
         private static LegacyGrabPass? opaqueGrabPass;
         private static LegacyGrabPass? transparentGrabPass;
         private static Camera? grabPassCamera;
+        private static LegacyMainLightPass? mainLightPass;
+        private static LegacyAdditionalLights? additionalLights;
         private static bool usedSinglePass;
 
         /// <summary>
         /// Starts patching shaders. Those that are already loaded don't change, so this should be called as early as possible.
         /// </summary>
         /// <param name="enableGrabPass">Whether to support shaders that use GrabPass.</param>
+        /// <param name="enableLighting">Whether to light shaders with Unity's lights.</param>
         /// <param name="logInfo">Logs information.</param>
         /// <param name="logError">Logs an error.</param>
-        public static void Install(bool enableGrabPass, Action<string> logInfo, Action<string> logError)
+        public static void Install(bool enableGrabPass, bool enableLighting, Action<string> logInfo, Action<string> logError)
         {
             if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11) throw new NotSupportedException($"{SystemInfo.graphicsDeviceType} isn't supported");
 
@@ -61,6 +66,15 @@ namespace AssetBundleLoadingTools.Rendering
                 RenderPipelineManager.beginCameraRendering += EnqueueGrabPass;
             }
 
+            if (enableLighting)
+            {
+                mainLightPass = new LegacyMainLightPass();
+                RenderPipelineManager.beginCameraRendering += EnqueueMainLightPass;
+
+                additionalLights = new LegacyAdditionalLights();
+                harmony.Patch(GetMethod(typeof(DrawObjectsPass), "Render"), postfix: GetPatch(nameof(RenderPostfix)));
+            }
+
             GameObject gameObject = new("AssetBundleLoadingTools " + nameof(StatusLogger));
             UnityEngine.Object.DontDestroyOnLoad(gameObject);
             StatusLogger logger = gameObject.AddComponent<StatusLogger>();
@@ -71,6 +85,7 @@ namespace AssetBundleLoadingTools.Rendering
         public static void Uninstall()
         {
             RenderPipelineManager.beginCameraRendering -= EnqueueGrabPass;
+            RenderPipelineManager.beginCameraRendering -= EnqueueMainLightPass;
             harmony.UnpatchSelf();
             GpuProgramHook.Uninstall();
             LightModeTable.Uninstall();
@@ -153,6 +168,29 @@ namespace AssetBundleLoadingTools.Rendering
         /// Whether a URP pass should draw the shaders that use GrabPass. Opaque ones are drawn separately by <see cref="LegacyGrabPass"/>.
         /// </summary>
         private static bool DrawsGrabPassShaders(UniversalCameraData cameraData, bool opaque) => !opaque || LegacyGrabPass.IsDrawing || cameraData.camera != grabPassCamera;
+
+        private static void RenderPostfix(RenderGraph renderGraph, ContextContainer frameData, TextureHandle colorTarget, TextureHandle depthTarget, uint batchLayerMask, FilteringSettings ___m_FilteringSettings, RenderStateBlock ___m_RenderStateBlock, bool ___m_IsOpaque)
+        {
+            ___m_FilteringSettings.batchLayerMask = batchLayerMask;
+
+            additionalLightModes.Clear();
+
+            if (!LegacyGrabPass.IsDrawing)
+            {
+                additionalLightModes.AddRange(LightModeTable.ForwardAdd.Original);
+                additionalLightModes.AddRange(LightModeTable.ForwardAdd.Repeated);
+            }
+
+            if (DrawsGrabPassShaders(frameData.Get<UniversalCameraData>(), ___m_IsOpaque)) additionalLightModes.AddRange(LightModeTable.ForwardAdd.GrabPass);
+
+            additionalLights!.Render(renderGraph, frameData, colorTarget, depthTarget, ___m_FilteringSettings, ___m_RenderStateBlock, ___m_IsOpaque, additionalLightModes);
+        }
+
+        private static void EnqueueMainLightPass(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera.cameraType != CameraType.Game || !camera.TryGetComponent(out UniversalAdditionalCameraData cameraData)) return;
+            cameraData.scriptableRenderer.EnqueuePass(mainLightPass);
+        }
 
         private static void EnqueueGrabPass(ScriptableRenderContext context, Camera camera)
         {
