@@ -1,3 +1,6 @@
 ﻿<settings-container xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://monkeymanboy.github.io/BSML-Docs/ https://raw.githubusercontent.com/monkeymanboy/BSML-Docs/gh-pages/BSMLSchema.xsd">
     <toggle-setting text="Enable Multi-Pass Rendering" value="EnableMultiPassRendering" bind-value="true" hover-hint="Enable legacy multi pass rendering for better compatibility with older models. Enabling this may have a negative performance impact." />
+    <text color="#808080" text="Legacy Shaders" font-size="4" italics="true" align="Capline" anchor-min="0 0.5" anchor-max="1 0.5" size-delta="0 7" />
+    <toggle-setting text="Enabled" value="EnableLegacyShaderSupport" bind-value="true" apply-on-change="true" hover-hint="Make shaders from older models render in both eyes without multi pass rendering. Requires a restart." />
+    <text active="~RequiresRestart" color="#FF4040" text="Restart the game to apply your changes" font-size="4" italics="true" align="Center" anchor-min="0 0.5" anchor-max="1 0.5" size-delta="0 7" />
 </settings-container>

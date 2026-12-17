@@ -1,4 +1,7 @@
 <Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path=".gitignore" />
@@ -6,5 +9,7 @@
     <File Path="NuGet.config" />
     <File Path="README.md" />
   </Folder>
-  <Project Path="AssetBundleLoadingTools/AssetBundleLoadingTools.csproj" />
+  <Project Path="AssetBundleLoadingTools/AssetBundleLoadingTools.csproj">
+    <Platform Project="x64" />
+  </Project>
 </Solution>

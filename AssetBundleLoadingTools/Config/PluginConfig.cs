@@ -1,4 +1,5 @@
 ﻿using System.Runtime.CompilerServices;
+using AssetBundleLoadingTools.Models.Shaders;
 using UnityEngine.XR.OpenXR;
 
 [assembly: InternalsVisibleTo(IPA.Config.Stores.GeneratedStore.AssemblyVisibilityTarget)]
@@ -8,6 +9,18 @@ namespace AssetBundleLoadingTools.Config
     internal class PluginConfig
     {
         public virtual bool EnableMultiPassRendering { get; set; } = false;
+
+        public virtual bool EnableLegacyShaderSupport { get; set; } = true;
+
+        /// <summary>
+        /// Gets the features that the current settings enable, leaving out those that don't apply because something they need is off.
+        /// </summary>
+        public LegacyShaderFeatures GetLegacyShaderFeatures()
+        {
+            if (!EnableLegacyShaderSupport) return LegacyShaderFeatures.None;
+
+            return LegacyShaderFeatures.LegacyShaderSupport;
+        }
 
         public virtual void Changed()
         {

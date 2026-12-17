@@ -1,10 +1,11 @@
 ﻿using BeatSaberMarkupLanguage.Settings;
 using System;
+using System.ComponentModel;
 using Zenject;
 
 namespace AssetBundleLoadingTools.UI
 {
-    internal class SettingsHost : IInitializable, IDisposable
+    internal class SettingsHost : IInitializable, IDisposable, INotifyPropertyChanged
     {
         private readonly BSMLSettings bsmlSettings;
 
@@ -12,6 +13,8 @@ namespace AssetBundleLoadingTools.UI
         {
             this.bsmlSettings = bsmlSettings;
         }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         public void Initialize()
         {
@@ -27,6 +30,24 @@ namespace AssetBundleLoadingTools.UI
         {
             get => Plugin.Config.EnableMultiPassRendering;
             set => Plugin.Config.EnableMultiPassRendering = value;
+        }
+
+        internal bool EnableLegacyShaderSupport
+        {
+            get => Plugin.Config.EnableLegacyShaderSupport;
+            set
+            {
+                Plugin.Config.EnableLegacyShaderSupport = value;
+                NotifyPropertyChanged(nameof(RequiresRestart));
+            }
+        }
+
+        // Multi pass rendering isn't included since it applies immediately.
+        internal bool RequiresRestart => Plugin.Config.GetLegacyShaderFeatures() != Plugin.StartupLegacyShaderFeatures;
+
+        private void NotifyPropertyChanged(string propertyName)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
     }
 }

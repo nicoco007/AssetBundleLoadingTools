@@ -4,7 +4,31 @@ A Beat Saber library that adds utilities to alleviate various problems caused by
 # Features
 - Automatically harmony patches `UnityEvent`s to be safe when loaded. If you're maintaining a Beat Saber mod that loads any sort of user-generated AssetBundles, it is **VERY IMPORTANT** you add this library as a dependency to avoid malicious asset bundles from executing code. In Unity 2020+, UnityEvents have [a new field that can be exploited to execute arbitrary code](https://blog.includesecurity.com/2021/06/hacking-unity-games-malicious-unity-game-objects/).
 - A toggle to switch between Single Pass Instanced (SPI) and Multi-Pass XR rendering.
+- Support for shaders that were made for the built-in render pipeline (BiRP). See [Legacy shaders](#legacy-shaders).
 - Utilities to help load asset bundles using [C#'s task-based asynchronous pattern (`async`/`await`)](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap).
+
+# Legacy shaders
+The game uses the Universal Render Pipeline (URP) and Single Pass Instanced (SPI) rendering. Shaders that were made for the built-in render pipeline (BiRP) usually do not work correctly with them. This library changes these shaders in memory when the game loads them. It does not change the asset bundle files.
+
+Each part has a toggle in the "Asset Bundles" settings menu. Restart the game to apply a change.
+
+### Basic support ("Enabled" toggle, on by default)
+This part makes legacy shaders show in the two eyes with SPI. It does these things:
+- It adds SPI support to compiled vertex, hull, domain, geometry, and pixel shaders that do not have it. Each eye gets its own:
+  - Instance and render target slice
+  - View matrix and inverse view matrix
+  - Projection matrix and view-projection matrix
+  - Camera position
+- It gives the correct eye index to shaders that were made for the old Single Pass (double-wide) mode. Each eye uses the full screen.
+- It keeps GPU instancing correct in the shaders that it changes.
+- It draws passes that have the `Always`, `ForwardBase`, or `Vertex` light mode, and passes that have no light mode. Usually, URP does not draw all of these passes.
+- It draws a maximum of 4 more passes that have the same light mode as an earlier pass in the shader. Usually, URP draws only the first one.
+- It draws materials that have a render queue higher than 5000.
+
+### Limits
+- This feature operates only with Direct3D 11 and one specific version of Unity. If a game update changes the Unity version, this library must also be updated.
+- It cannot change shaders that the game loaded before this library started.
+- If it cannot change a compiled shader, it uses the initial shader and writes any error to the log.
 
 # Usage
 > [!IMPORTANT]

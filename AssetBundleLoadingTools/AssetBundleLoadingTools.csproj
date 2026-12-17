@@ -12,6 +12,7 @@
     <GameVersion>1.45.0</GameVersion>
     <Version>1.2.0</Version>
     <RepositoryUrl>https://github.com/nicoco007/AssetBundleLoadingTools</RepositoryUrl>
+    <Platforms>x64</Platforms>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,11 +30,12 @@
     <Reference Include="HMLib" />
     <Reference Include="HMRendering" Publicize="True" />
     <Reference Include="HMUI" Publicize="True" />
+    <Reference Include="MonoMod.RuntimeDetour" />
     <Reference Include="Newtonsoft.Json" />
     <Reference Include="Main" />
     <Reference Include="Rendering" Publicize="True" />
     <Reference Include="SiraUtil" />
-    <Reference Include="Unity.RenderPipelines.Core.Runtime" />
+    <Reference Include="Unity.RenderPipelines.Core.Runtime" Publicize="True" />
     <Reference Include="Unity.RenderPipelines.Universal.Runtime" />
     <Reference Include="Unity.TextMeshPro" />
     <Reference Include="Unity.XR.Management" />

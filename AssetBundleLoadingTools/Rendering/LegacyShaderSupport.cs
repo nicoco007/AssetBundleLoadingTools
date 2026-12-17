@@ -1,0 +1,166 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal.Internal;
+
+namespace AssetBundleLoadingTools.Rendering
+{
+    /// <summary>
+    /// Makes URP draw shaders that were made for the built-in render pipeline, in both eyes when using single pass instanced rendering.
+    /// </summary>
+    /// <remarks>
+    /// These patches are applied separately from the others so that a problem here can't prevent those from being applied.
+    /// </remarks>
+    internal static class LegacyShaderSupport
+    {
+        // Selects the variant for the old single pass stereo if there is one
+        private const string StereoKeyword = "UNITY_SINGLE_PASS_STEREO";
+
+        private static readonly int stereoScaleOffsetName = Shader.PropertyToID("unity_StereoScaleOffset");
+
+        // Shaders made for the old single pass stereo would otherwise use half of the screen for each eye. URP doesn't set this
+        private static readonly Vector4[] stereoScaleOffset = [new(1, 1, 0, 0), new(1, 1, 0, 0)];
+
+        private static readonly Harmony harmony = new("com.legoandmars.assetbundleloadingtools.legacyshaders");
+        private static readonly List<ShaderTagId> lightModes = [];
+
+        private static bool usedSinglePass;
+
+        /// <summary>
+        /// Starts patching shaders. Those that are already loaded don't change, so this should be called as early as possible.
+        /// </summary>
+        /// <param name="logInfo">Logs information.</param>
+        /// <param name="logError">Logs an error.</param>
+        public static void Install(Action<string> logInfo, Action<string> logError)
+        {
+            if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11) throw new NotSupportedException($"{SystemInfo.graphicsDeviceType} isn't supported");
+
+            D3D11ConstantBuffers.Create(Texture2D.whiteTexture.GetNativeTexturePtr());
+            GpuProgramHook.Install();
+            LightModeTable.Install();
+
+            Type[] commandBuffer = [typeof(CommandBuffer)];
+            harmony.Patch(GetMethod(typeof(XRBuiltinShaderConstants), "SetBuiltinShaderConstants", commandBuffer), postfix: GetPatch(nameof(SetConstantsPostfix)));
+            harmony.Patch(GetMethod(typeof(XRPass), "StartSinglePass", commandBuffer), postfix: GetPatch(nameof(StartSinglePassPostfix)));
+            harmony.Patch(GetMethod(typeof(XRPass), "StopSinglePass", commandBuffer), postfix: GetPatch(nameof(StopSinglePassPostfix)));
+            harmony.Patch(GetMethod(typeof(DrawObjectsPass), "InitRendererLists"), prefix: GetPatch(nameof(InitRendererListsPrefix)), finalizer: GetPatch(nameof(InitRendererListsFinalizer)));
+
+            GameObject gameObject = new("AssetBundleLoadingTools " + nameof(StatusLogger));
+            UnityEngine.Object.DontDestroyOnLoad(gameObject);
+            StatusLogger logger = gameObject.AddComponent<StatusLogger>();
+            logger.LogInfo = logInfo;
+            logger.LogError = logError;
+        }
+
+        public static void Uninstall()
+        {
+            harmony.UnpatchSelf();
+            GpuProgramHook.Uninstall();
+            LightModeTable.Uninstall();
+        }
+
+        /// <summary>
+        /// Gets the render queues that a pass should draw. Materials can have a higher one than what Unity says is the maximum, and the built-in render pipeline draws them.
+        /// </summary>
+        private static RenderQueueRange GetRenderQueueRange(FilteringSettings filteringSettings)
+        {
+            RenderQueueRange range = filteringSettings.renderQueueRange;
+            if (range.upperBound == RenderQueueRange.maximumBound) range.m_UpperBound = int.MaxValue;
+            return range;
+        }
+
+        private static MethodInfo GetMethod(Type type, string name, Type[]? parameters = null) => AccessTools.DeclaredMethod(type, name, parameters) ?? throw new MissingMethodException(type.FullName, name);
+
+        private static HarmonyMethod GetPatch(string name) => new(GetMethod(typeof(LegacyShaderSupport), name));
+
+        private static void SetConstantsPostfix(CommandBuffer cmd)
+        {
+            IntPtr data = StereoConstants.Write(
+                XRBuiltinShaderConstants.s_projMatrix,
+                XRBuiltinShaderConstants.s_viewMatrix,
+                XRBuiltinShaderConstants.s_invViewMatrix,
+                XRBuiltinShaderConstants.s_viewProjMatrix,
+                XRBuiltinShaderConstants.s_worldSpaceCameraPos);
+
+            cmd.IssuePluginEventAndData(D3D11ConstantBuffers.RenderEvent, D3D11ConstantBuffers.UpdateEvent, data);
+        }
+
+        private static void StartSinglePassPostfix(XRPass __instance, CommandBuffer cmd)
+        {
+            if (!__instance.enabled || !__instance.singlePassEnabled) return;
+
+            usedSinglePass = true;
+            cmd.EnableShaderKeyword(StereoKeyword);
+            ResetStereoScaleOffset(cmd);
+            cmd.IssuePluginEventAndData(D3D11ConstantBuffers.RenderEvent, D3D11ConstantBuffers.BindEvent, IntPtr.Zero);
+        }
+
+        /// <summary>
+        /// Makes each eye use the whole screen in shaders made for the old single pass stereo.
+        /// </summary>
+        public static void ResetStereoScaleOffset(CommandBuffer cmd) => cmd.SetGlobalVectorArray(stereoScaleOffsetName, stereoScaleOffset);
+
+        private static void StopSinglePassPostfix(XRPass __instance, CommandBuffer cmd)
+        {
+            if (!__instance.enabled || !__instance.singlePassEnabled) return;
+
+            cmd.DisableShaderKeyword(StereoKeyword);
+            cmd.IssuePluginEventAndData(D3D11ConstantBuffers.RenderEvent, D3D11ConstantBuffers.UnbindEvent, IntPtr.Zero);
+        }
+
+        private static void InitRendererListsPrefix(ref List<ShaderTagId> ___m_ShaderTagIdList, ref FilteringSettings ___m_FilteringSettings, out List<ShaderTagId> __state)
+        {
+            ___m_FilteringSettings.renderQueueRange = GetRenderQueueRange(___m_FilteringSettings);
+
+            __state = ___m_ShaderTagIdList;
+            lightModes.Clear();
+            lightModes.AddRange(___m_ShaderTagIdList);
+            AddMissing(LightModeTable.Forward.Original);
+            AddMissing(LightModeTable.Forward.Repeated);
+
+            ___m_ShaderTagIdList = lightModes;
+        }
+
+        private static void InitRendererListsFinalizer(ref List<ShaderTagId> ___m_ShaderTagIdList, List<ShaderTagId> __state) => ___m_ShaderTagIdList = __state;
+
+        private static void AddMissing(IReadOnlyList<ShaderTagId> legacyLightModes)
+        {
+            foreach (ShaderTagId lightMode in legacyLightModes)
+            {
+                if (!lightModes.Contains(lightMode)) lightModes.Add(lightMode);
+            }
+        }
+
+        /// <summary>
+        /// Logs what happened on other threads.
+        /// </summary>
+        private class StatusLogger : MonoBehaviour
+        {
+            private const float Interval = 10;
+
+            private string lastStatus = string.Empty;
+            private float nextTime;
+
+            public Action<string>? LogInfo { get; set; }
+
+            public Action<string>? LogError { get; set; }
+
+            private void Update()
+            {
+                while (UnityPlayer.Errors.TryDequeue(out string error)) LogError?.Invoke(error);
+
+                if (Time.unscaledTime < nextTime) return;
+                nextTime = Time.unscaledTime + Interval;
+
+                string status = $"Legacy shaders: {GpuProgramHook.PatchedCount} patched, {GpuProgramHook.FailedCount} failed, single pass instanced {(usedSinglePass ? "used" : "not used yet")}";
+                if (status == lastStatus) return;
+                lastStatus = status;
+                LogInfo?.Invoke(status);
+            }
+        }
+    }
+}
