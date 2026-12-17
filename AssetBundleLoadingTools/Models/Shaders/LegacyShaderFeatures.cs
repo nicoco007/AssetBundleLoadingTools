@@ -17,5 +17,10 @@ namespace AssetBundleLoadingTools.Models.Shaders
         /// Legacy shader support itself, which the others need. It draws all the passes of shaders made for the built-in render pipeline, in both eyes.
         /// </summary>
         LegacyShaderSupport = 1 << 0,
+
+        /// <summary>
+        /// GrabPass, which gives shaders what's behind them on the screen.
+        /// </summary>
+        GrabPass = 1 << 1,
     }
 }

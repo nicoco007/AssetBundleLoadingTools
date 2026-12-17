@@ -5,6 +5,7 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.Universal.Internal;
 
 namespace AssetBundleLoadingTools.Rendering
@@ -28,14 +29,17 @@ namespace AssetBundleLoadingTools.Rendering
         private static readonly Harmony harmony = new("com.legoandmars.assetbundleloadingtools.legacyshaders");
         private static readonly List<ShaderTagId> lightModes = [];
 
+        private static LegacyGrabPass? grabPass;
+        private static LegacyGrabRestartPass? grabRestartPass;
         private static bool usedSinglePass;
 
         /// <summary>
         /// Starts patching shaders. Those that are already loaded don't change, so this should be called as early as possible.
         /// </summary>
+        /// <param name="enableGrabPass">Whether to support shaders that use GrabPass.</param>
         /// <param name="logInfo">Logs information.</param>
         /// <param name="logError">Logs an error.</param>
-        public static void Install(Action<string> logInfo, Action<string> logError)
+        public static void Install(bool enableGrabPass, Action<string> logInfo, Action<string> logError)
         {
             if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11) throw new NotSupportedException($"{SystemInfo.graphicsDeviceType} isn't supported");
 
@@ -49,6 +53,14 @@ namespace AssetBundleLoadingTools.Rendering
             harmony.Patch(GetMethod(typeof(XRPass), "StopSinglePass", commandBuffer), postfix: GetPatch(nameof(StopSinglePassPostfix)));
             harmony.Patch(GetMethod(typeof(DrawObjectsPass), "InitRendererLists"), prefix: GetPatch(nameof(InitRendererListsPrefix)), finalizer: GetPatch(nameof(InitRendererListsFinalizer)));
 
+            if (enableGrabPass)
+            {
+                grabPass = new LegacyGrabPass();
+                grabRestartPass = new LegacyGrabRestartPass();
+                LegacyGrabCopy.Install();
+                RenderPipelineManager.beginCameraRendering += EnqueueGrabPass;
+            }
+
             GameObject gameObject = new("AssetBundleLoadingTools " + nameof(StatusLogger));
             UnityEngine.Object.DontDestroyOnLoad(gameObject);
             StatusLogger logger = gameObject.AddComponent<StatusLogger>();
@@ -58,9 +70,11 @@ namespace AssetBundleLoadingTools.Rendering
 
         public static void Uninstall()
         {
+            RenderPipelineManager.beginCameraRendering -= EnqueueGrabPass;
             harmony.UnpatchSelf();
             GpuProgramHook.Uninstall();
             LightModeTable.Uninstall();
+            LegacyGrabCopy.Uninstall();
         }
 
         /// <summary>
@@ -95,14 +109,9 @@ namespace AssetBundleLoadingTools.Rendering
 
             usedSinglePass = true;
             cmd.EnableShaderKeyword(StereoKeyword);
-            ResetStereoScaleOffset(cmd);
+            cmd.SetGlobalVectorArray(stereoScaleOffsetName, stereoScaleOffset);
             cmd.IssuePluginEventAndData(D3D11ConstantBuffers.RenderEvent, D3D11ConstantBuffers.BindEvent, IntPtr.Zero);
         }
-
-        /// <summary>
-        /// Makes each eye use the whole screen in shaders made for the old single pass stereo.
-        /// </summary>
-        public static void ResetStereoScaleOffset(CommandBuffer cmd) => cmd.SetGlobalVectorArray(stereoScaleOffsetName, stereoScaleOffset);
 
         private static void StopSinglePassPostfix(XRPass __instance, CommandBuffer cmd)
         {
@@ -118,9 +127,11 @@ namespace AssetBundleLoadingTools.Rendering
 
             __state = ___m_ShaderTagIdList;
             lightModes.Clear();
+
             lightModes.AddRange(___m_ShaderTagIdList);
             AddMissing(LightModeTable.Forward.Original);
             AddMissing(LightModeTable.Forward.Repeated);
+            AddMissing(LightModeTable.Forward.GrabPass);
 
             ___m_ShaderTagIdList = lightModes;
         }
@@ -133,6 +144,15 @@ namespace AssetBundleLoadingTools.Rendering
             {
                 if (!lightModes.Contains(lightMode)) lightModes.Add(lightMode);
             }
+        }
+
+        private static void EnqueueGrabPass(ScriptableRenderContext context, Camera camera)
+        {
+            LegacyGrabPass.Reset();
+            if (camera.cameraType != CameraType.Game || !camera.TryGetComponent(out UniversalAdditionalCameraData cameraData) || cameraData.renderType != CameraRenderType.Base || cameraData.scriptableRenderer is not UniversalRenderer) return;
+
+            cameraData.scriptableRenderer.EnqueuePass(grabPass);
+            cameraData.scriptableRenderer.EnqueuePass(grabRestartPass);
         }
 
         /// <summary>
@@ -156,7 +176,7 @@ namespace AssetBundleLoadingTools.Rendering
                 if (Time.unscaledTime < nextTime) return;
                 nextTime = Time.unscaledTime + Interval;
 
-                string status = $"Legacy shaders: {GpuProgramHook.PatchedCount} patched, {GpuProgramHook.FailedCount} failed, single pass instanced {(usedSinglePass ? "used" : "not used yet")}";
+                string status = $"Legacy shaders: {GpuProgramHook.PatchedCount} patched, {GpuProgramHook.FailedCount} failed, {LegacyGrabCopy.CopyCount} grabs, single pass instanced {(usedSinglePass ? "used" : "not used yet")}";
                 if (status == lastStatus) return;
                 lastStatus = status;
                 LogInfo?.Invoke(status);

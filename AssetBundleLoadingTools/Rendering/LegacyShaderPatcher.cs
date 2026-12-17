@@ -123,12 +123,12 @@ namespace AssetBundleLoadingTools.Rendering
             if (type > (uint)ProgramType.Domain) return null;
 
             List<uint[]> instructions = Split(program);
-            Analysis? analysis = Analyze(container, (ProgramType)type, instructions, parameters);
+            Analysis? analysis = Analyze(container, (ProgramType)type, instructions, parameters, LegacyGrabLookup.GetTextures(code));
 
             return analysis != null ? new Writer(container, program[0], instructions, analysis).Write() : null;
         }
 
-        private static Analysis? Analyze(DxbcContainer container, ProgramType type, List<uint[]> instructions, GpuProgramParameters parameters)
+        private static Analysis? Analyze(DxbcContainer container, ProgramType type, List<uint[]> instructions, GpuProgramParameters parameters, int[]? grabTextureNames)
         {
             // What goes between the shader that picks the slice and the pixel shader
             List<SignatureElement>? signature = container.GetSignature(type == ProgramType.Pixel ? "ISGN" : "OSGN");
@@ -166,7 +166,23 @@ namespace AssetBundleLoadingTools.Rendering
             result.EyeBuffer = parameters.GetConstantBufferSlot(eyeBufferName);
             if (result.EyeBuffer == null) FindEyeConstants(result, instructions, parameters);
 
-            return alwaysPatch || result.EyeBuffer != null || result.EyeConstants.Count > 0 ? result : null;
+            if (type == ProgramType.Pixel)
+            {
+                HashSet<uint> grabTextures = [.. (grabTextureNames ?? []).Select(parameters.GetTextureSlot).OfType<uint>()];
+                HashSet<uint[]> grabLookups = grabTextures.Count > 0 ? LegacyGrabLookup.Find(instructions, grabTextures) : [];
+
+                if (grabLookups.Count > 0 && LegacyGrabLookup.HasOtherUses(instructions, grabTextures, grabLookups))
+                {
+                    UnityPlayer.Errors.Enqueue("A shader reads a GrabPass texture in a way that isn't supported, so it was left unchanged");
+                }
+                else if (grabLookups.Count > 0)
+                {
+                    result.GrabLookups = grabLookups;
+                    result.GrabTextures = grabTextures;
+                }
+            }
+
+            return alwaysPatch || result.GrabLookups.Count > 0 || result.EyeBuffer != null || result.EyeConstants.Count > 0 ? result : null;
         }
 
         /// <summary>
@@ -213,6 +229,12 @@ namespace AssetBundleLoadingTools.Rendering
 
             /// <summary>Constants that have to be replaced, and their row for an eye in <see cref="StereoConstants"/>.</summary>
             public Dictionary<(uint Slot, uint Row), uint> EyeConstants { get; } = [];
+
+            /// <summary>The instructions that read the copy that replaces GrabPass.</summary>
+            public HashSet<uint[]> GrabLookups { get; set; } = [];
+
+            /// <summary>The slots of the GrabPass textures, which become arrays.</summary>
+            public HashSet<uint> GrabTextures { get; set; } = [];
         }
 
         private class Writer
@@ -230,6 +252,7 @@ namespace AssetBundleLoadingTools.Rendering
             private readonly uint eyeOffset;
             private readonly uint instanceId;
             private readonly uint scratch;
+            private readonly uint grabTemps;
             private readonly uint temps;
             private readonly Dictionary<(uint Slot, uint Row), uint> eyeConstants = [];
 
@@ -250,6 +273,12 @@ namespace AssetBundleLoadingTools.Rendering
                 instanceId = temps++;
                 scratch = temps++;
                 foreach ((uint, uint) constant in analysis.EyeConstants.Keys) eyeConstants[constant] = temps++;
+
+                if (analysis.GrabLookups.Count > 0)
+                {
+                    grabTemps = temps;
+                    temps += LegacyGrabLookup.Temps;
+                }
 
                 // Vertex and pixel shaders become shader model 5. The second token is the length
                 result = [analysis.Type is ProgramType.Vertex or ProgramType.Pixel ? (version & ~0xFFu) | 0x50 : version, 0];
@@ -290,11 +319,12 @@ namespace AssetBundleLoadingTools.Rendering
                         WriteDeclarations(phase);
                         WriteEye(phase);
                         WriteConstants();
+                        if (analysis.GrabLookups.Count > 0) LegacyGrabLookup.WriteSetup(result, eyeOffset, grabTemps);
                     }
 
                     if (inDeclarations || opcode == CustomData)
                     {
-                        result.AddRange(instruction);
+                        result.AddRange(LegacyGrabLookup.ConvertDeclaration(instruction, analysis.GrabTextures) ?? instruction);
                         continue;
                     }
 
@@ -305,6 +335,12 @@ namespace AssetBundleLoadingTools.Rendering
                         ProgramType.Geometry => opcode is OpEmit or OpEmitThenCut or OpEmitStream or OpEmitThenCutStream,
                         _ => false,
                     };
+
+                    if (analysis.GrabLookups.Contains(instruction))
+                    {
+                        foreach (uint[] replacement in LegacyGrabLookup.Write(instruction, grabTemps)) WriteInstruction(replacement);
+                        continue;
+                    }
 
                     if (finishesVertex) Add(Instruction(OpMov, 5), OutputWriteX, SliceRegister, TempX, eye);
 

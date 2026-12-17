@@ -13,6 +13,7 @@ namespace AssetBundleLoadingTools.Rendering.Dxbc
         public const uint OperandInput = 1;
         public const uint OperandImmediate32 = 4;
         public const uint OperandImmediate64 = 5;
+        public const uint OperandResource = 7;
         public const uint OperandConstantBuffer = 8;
 
         public const uint CustomData = 53;

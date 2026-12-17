@@ -25,6 +25,15 @@ This part makes legacy shaders show in the two eyes with SPI. It does these thin
 - It draws a maximum of 4 more passes that have the same light mode as an earlier pass in the shader. Usually, URP draws only the first one.
 - It draws materials that have a render queue higher than 5000.
 
+### Grab Pass (off by default)
+This part supplies the screen texture that a shader requests with `GrabPass`. It does these things:
+- It copies the screen immediately before the game draws an object that uses the texture. Each eye gets its own copy.
+- For a `GrabPass` without a texture name, it makes a new copy for each object.
+- For a `GrabPass` with a texture name, it makes a copy immediately before each camera draws the first opaque object that uses that name. It makes a new copy immediately before the camera draws the first transparent object that uses that name. All other objects that use the same name use the most recent copy, also if they have a different shader. BiRP has the same behavior.
+- It ignores a `GrabPass` if the shader does not read its texture.
+
+For a shader that reads a `GrabPass` texture, only the first 4 passes are drawn. Each copy uses GPU time.
+
 ### Limits
 - This feature operates only with Direct3D 11 and one specific version of Unity. If a game update changes the Unity version, this library must also be updated.
 - It cannot change shaders that the game loaded before this library started.

@@ -24,6 +24,10 @@ namespace AssetBundleLoadingTools.Rendering
         public const uint ViewProjectionRow = 12;
         public const uint PositionRow = 16;
 
+        /// <summary>How to read an eye from the copy of the screen, which has one eye per slice: scale, then offset, with the slice in Z.</summary>
+        public const uint GrabScaleRow = 17;
+        public const uint GrabOffsetRow = 18;
+
         /// <summary>The number of rows for each eye, as a power of 2.</summary>
         public const int RowsPerEyeShift = 5;
 
@@ -48,6 +52,8 @@ namespace AssetBundleLoadingTools.Rendering
                 *(Matrix4x4*)&eyeRows[InverseViewRow] = inverseView[eye];
                 *(Matrix4x4*)&eyeRows[ViewProjectionRow] = viewProjection[eye];
                 eyeRows[PositionRow] = positions[eye];
+                eyeRows[GrabScaleRow] = new Vector4(1, 1, 0, 0);
+                eyeRows[GrabOffsetRow] = new Vector4(0, 0, eye, 0);
             }
 
             return block;

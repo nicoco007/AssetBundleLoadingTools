@@ -38,9 +38,26 @@ namespace AssetBundleLoadingTools.UI
             set
             {
                 Plugin.Config.EnableLegacyShaderSupport = value;
+                NotifyPropertyChanged(nameof(LegacyFeaturesInteractable));
+                NotifyPropertyChanged(nameof(EnableLegacyGrabPass));
                 NotifyPropertyChanged(nameof(RequiresRestart));
             }
         }
+
+        // The toggles below show as off while they don't apply, but the saved settings are kept so they come back when they apply again.
+        internal bool EnableLegacyGrabPass
+        {
+            get => LegacyFeaturesInteractable && Plugin.Config.EnableLegacyGrabPass;
+            set
+            {
+                if (!LegacyFeaturesInteractable) return;
+
+                Plugin.Config.EnableLegacyGrabPass = value;
+                NotifyPropertyChanged(nameof(RequiresRestart));
+            }
+        }
+
+        internal bool LegacyFeaturesInteractable => Plugin.Config.EnableLegacyShaderSupport;
 
         // Multi pass rendering isn't included since it applies immediately.
         internal bool RequiresRestart => Plugin.Config.GetLegacyShaderFeatures() != Plugin.StartupLegacyShaderFeatures;
