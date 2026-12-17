@@ -73,6 +73,9 @@ namespace AssetBundleLoadingTools.Rendering
 
         private static void Execute(PassData data, RasterCommandBuffer cmd)
         {
+            // These are the main light's shadows
+            LegacyShadowPass.Disable(cmd.m_WrappedCommandBuffer);
+
             foreach ((LegacyLight light, RendererListHandle rendererList) in data.Lights)
             {
                 light.Apply(cmd.m_WrappedCommandBuffer);

@@ -15,6 +15,8 @@ namespace AssetBundleLoadingTools.Config
 
         public virtual bool EnableLegacyLighting { get; set; } = false;
 
+        public virtual bool EnableLegacyShadows { get; set; } = false;
+
         public virtual void Changed()
         {
             if (OpenXRSettings.Instance != null && OpenXRLoaderBase.Instance != null)

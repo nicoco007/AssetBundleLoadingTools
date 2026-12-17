@@ -37,6 +37,10 @@ namespace AssetBundleLoadingTools.Rendering
 
         private static void Execute(PassData data, CommandBuffer cmd)
         {
+            // Anything drawn before the shadow map, like mirrors, can't use it
+            LegacyShadowPass.Shadows = null;
+            LegacyShadowPass.Disable(cmd);
+
             data.Light.Apply(cmd);
             cmd.EnableShaderKeyword(LightProbeKeyword);
             cmd.SetGlobalVector(ambientName, data.Ambient);

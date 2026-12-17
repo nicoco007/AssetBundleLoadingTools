@@ -39,8 +39,10 @@ namespace AssetBundleLoadingTools.UI
             {
                 Plugin.Config.EnableLegacyShaderSupport = value;
                 NotifyPropertyChanged(nameof(LegacyFeaturesInteractable));
+                NotifyPropertyChanged(nameof(LegacyShadowsInteractable));
                 NotifyPropertyChanged(nameof(EnableLegacyGrabPass));
                 NotifyPropertyChanged(nameof(EnableLegacyLighting));
+                NotifyPropertyChanged(nameof(EnableLegacyShadows));
             }
         }
 
@@ -59,11 +61,26 @@ namespace AssetBundleLoadingTools.UI
             get => LegacyFeaturesInteractable && Plugin.Config.EnableLegacyLighting;
             set
             {
-                if (LegacyFeaturesInteractable) Plugin.Config.EnableLegacyLighting = value;
+                if (!LegacyFeaturesInteractable) return;
+
+                Plugin.Config.EnableLegacyLighting = value;
+                NotifyPropertyChanged(nameof(LegacyShadowsInteractable));
+                NotifyPropertyChanged(nameof(EnableLegacyShadows));
+            }
+        }
+
+        internal bool EnableLegacyShadows
+        {
+            get => LegacyShadowsInteractable && Plugin.Config.EnableLegacyShadows;
+            set
+            {
+                if (LegacyShadowsInteractable) Plugin.Config.EnableLegacyShadows = value;
             }
         }
 
         internal bool LegacyFeaturesInteractable => Plugin.Config.EnableLegacyShaderSupport;
+
+        internal bool LegacyShadowsInteractable => LegacyFeaturesInteractable && Plugin.Config.EnableLegacyLighting;
 
         private void NotifyPropertyChanged(string propertyName)
         {

@@ -36,6 +36,9 @@ namespace AssetBundleLoadingTools.Rendering
         private static Camera? grabPassCamera;
         private static LegacyMainLightPass? mainLightPass;
         private static LegacyAdditionalLights? additionalLights;
+        private static LegacyShadowPass? shadowPass;
+        private static LegacyShadowEndPass? shadowEndPass;
+        private static Vector4 shadowBias;
         private static bool usedSinglePass;
 
         /// <summary>
@@ -43,12 +46,14 @@ namespace AssetBundleLoadingTools.Rendering
         /// </summary>
         /// <param name="enableGrabPass">Whether to support shaders that use GrabPass.</param>
         /// <param name="enableLighting">Whether to light shaders with Unity's lights.</param>
+        /// <param name="enableShadows">Whether lit shaders cast shadows and receive those of the main light, if URP has shadows enabled.</param>
         /// <param name="logInfo">Logs information.</param>
         /// <param name="logError">Logs an error.</param>
-        public static void Install(bool enableGrabPass, bool enableLighting, Action<string> logInfo, Action<string> logError)
+        public static void Install(bool enableGrabPass, bool enableLighting, bool enableShadows, Action<string> logInfo, Action<string> logError)
         {
             if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11) throw new NotSupportedException($"{SystemInfo.graphicsDeviceType} isn't supported");
 
+            LegacyShaderPatcher.PatchShadows = enableLighting && enableShadows;
             D3D11ConstantBuffers.Create(Texture2D.whiteTexture.GetNativeTexturePtr());
             GpuProgramHook.Install();
             LightModeTable.Install();
@@ -73,6 +78,15 @@ namespace AssetBundleLoadingTools.Rendering
 
                 additionalLights = new LegacyAdditionalLights();
                 harmony.Patch(GetMethod(typeof(DrawObjectsPass), "Render"), postfix: GetPatch(nameof(RenderPostfix)));
+
+                if (enableShadows)
+                {
+                    shadowPass = new LegacyShadowPass();
+                    shadowEndPass = new LegacyShadowEndPass();
+                    harmony.Patch(GetMethod(typeof(ShadowUtils), "SetShadowBias"), prefix: GetPatch(nameof(SetShadowBiasPrefix)));
+                    harmony.Patch(GetMethod(typeof(ShadowUtils), "RenderShadowSlice", [typeof(RasterCommandBuffer), typeof(ShadowSliceData).MakeByRefType(), typeof(RendererList).MakeByRefType(), typeof(Matrix4x4), typeof(Matrix4x4)]), prefix: GetPatch(nameof(RenderShadowSlicePrefix)), postfix: GetPatch(nameof(RenderShadowSlicePostfix)));
+                    harmony.Patch(GetMethod(typeof(MainLightShadowCasterPass), "SetupMainLightShadowReceiverConstants"), postfix: GetPatch(nameof(SetupShadowReceiverPostfix)));
+                }
             }
 
             GameObject gameObject = new("AssetBundleLoadingTools " + nameof(StatusLogger));
@@ -186,10 +200,37 @@ namespace AssetBundleLoadingTools.Rendering
             additionalLights!.Render(renderGraph, frameData, colorTarget, depthTarget, ___m_FilteringSettings, ___m_RenderStateBlock, ___m_IsOpaque, additionalLightModes);
         }
 
+        private static void SetShadowBiasPrefix(Vector4 shadowBias) => LegacyShaderSupport.shadowBias = shadowBias;
+
+        private static void RenderShadowSlicePrefix(RasterCommandBuffer cmd, Matrix4x4 proj) => LegacyShadowCasting.Begin(cmd.m_WrappedCommandBuffer, shadowBias, proj);
+
+        private static void RenderShadowSlicePostfix(RasterCommandBuffer cmd) => LegacyShadowCasting.End(cmd.m_WrappedCommandBuffer);
+
+        private static void SetupShadowReceiverPostfix(MainLightShadowCasterPass __instance, VisibleLight shadowLight)
+        {
+            ShadowUtils.GetScaleAndBiasForLinearDistanceFade(__instance.m_MaxShadowDistanceSq, __instance.m_CascadeBorder, out float fadeScale, out float fadeOffset);
+
+            LegacyShadowPass.Shadows = new MainLightShadows
+            {
+                Width = __instance.m_RenderTargetWidth,
+                Height = __instance.m_RenderTargetHeight,
+                Strength = shadowLight.light.shadowStrength,
+                FadeScale = fadeScale,
+                FadeOffset = fadeOffset,
+                CascadeCount = __instance.m_ShadowCasterCascadesCount,
+                CascadeSpheres = __instance.m_CascadeSplitDistances,
+                WorldToShadow = __instance.m_MainLightShadowMatrices,
+            };
+        }
+
         private static void EnqueueMainLightPass(ScriptableRenderContext context, Camera camera)
         {
             if (camera.cameraType != CameraType.Game || !camera.TryGetComponent(out UniversalAdditionalCameraData cameraData)) return;
             cameraData.scriptableRenderer.EnqueuePass(mainLightPass);
+
+            if (shadowPass == null) return;
+            cameraData.scriptableRenderer.EnqueuePass(shadowPass);
+            cameraData.scriptableRenderer.EnqueuePass(shadowEndPass);
         }
 
         private static void EnqueueGrabPass(ScriptableRenderContext context, Camera camera)

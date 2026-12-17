@@ -6,6 +6,7 @@ A Beat Saber library that adds utilities to alleviate various problems caused by
 - A toggle to switch between Single Pass Instanced (SPI) and Multi-Pass XR rendering.
 - Patches compiled shaders made for the built-in render pipeline as they're loaded so they render in both eyes with SPI, without changing the asset bundles. This depends on the exact version of Unity, so it stops working when the game updates Unity until this library is updated too.
   - Optionally lights them with Unity's built-in lights (off by default).
+  - Optionally lets them cast shadows and receive shadows from the main light (off by default). Another mod has to turn on shadows in the game's URP settings.
 - Utilities to help load asset bundles using [C#'s task-based asynchronous pattern (`async`/`await`)](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap).
 
 # Usage
