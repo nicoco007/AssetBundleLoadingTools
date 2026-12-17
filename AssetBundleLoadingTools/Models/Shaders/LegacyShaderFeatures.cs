@@ -27,5 +27,10 @@ namespace AssetBundleLoadingTools.Models.Shaders
         /// Lighting from Unity's lights, like in the built-in render pipeline.
         /// </summary>
         Lighting = 1 << 2,
+
+        /// <summary>
+        /// Shadows of the main light, cast and received like in the built-in render pipeline. This needs <see cref="Lighting"/> too.
+        /// </summary>
+        Shadows = 1 << 3,
     }
 }

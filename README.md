@@ -43,6 +43,13 @@ This part supplies Unity lights to legacy shaders. It does these things:
 
 The URP settings of the game control the maximum number of other lights. If they disable additional lights, `ForwardAdd` passes are not drawn. Light cookies and area lights are not supported.
 
+### Shadows (off by default)
+This part is available only when Lighting is on. It does these things:
+- It lets legacy shaders cast shadows correctly into the URP shadow maps.
+- It lets opaque objects receive shadows from the brightest directional light.
+
+Transparent objects do not receive shadows. Objects do not receive shadows from other lights, or when the camera is orthographic. This library does not enable shadows in URP. A different mod must do this.
+
 ### Limits
 - This feature operates only with Direct3D 11 and one specific version of Unity. If a game update changes the Unity version, this library must also be updated.
 - It cannot change shaders that the game loaded before this library started.

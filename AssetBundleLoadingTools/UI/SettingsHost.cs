@@ -39,8 +39,10 @@ namespace AssetBundleLoadingTools.UI
             {
                 Plugin.Config.EnableLegacyShaderSupport = value;
                 NotifyPropertyChanged(nameof(LegacyFeaturesInteractable));
+                NotifyPropertyChanged(nameof(LegacyShadowsInteractable));
                 NotifyPropertyChanged(nameof(EnableLegacyGrabPass));
                 NotifyPropertyChanged(nameof(EnableLegacyLighting));
+                NotifyPropertyChanged(nameof(EnableLegacyShadows));
                 NotifyPropertyChanged(nameof(RequiresRestart));
             }
         }
@@ -66,11 +68,27 @@ namespace AssetBundleLoadingTools.UI
                 if (!LegacyFeaturesInteractable) return;
 
                 Plugin.Config.EnableLegacyLighting = value;
+                NotifyPropertyChanged(nameof(LegacyShadowsInteractable));
+                NotifyPropertyChanged(nameof(EnableLegacyShadows));
+                NotifyPropertyChanged(nameof(RequiresRestart));
+            }
+        }
+
+        internal bool EnableLegacyShadows
+        {
+            get => LegacyShadowsInteractable && Plugin.Config.EnableLegacyShadows;
+            set
+            {
+                if (!LegacyShadowsInteractable) return;
+
+                Plugin.Config.EnableLegacyShadows = value;
                 NotifyPropertyChanged(nameof(RequiresRestart));
             }
         }
 
         internal bool LegacyFeaturesInteractable => Plugin.Config.EnableLegacyShaderSupport;
+
+        internal bool LegacyShadowsInteractable => LegacyFeaturesInteractable && Plugin.Config.EnableLegacyLighting;
 
         // Multi pass rendering isn't included since it applies immediately.
         internal bool RequiresRestart => Plugin.Config.GetLegacyShaderFeatures() != Plugin.StartupLegacyShaderFeatures;

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace AssetBundleLoadingTools.Rendering
 {
     /// <summary>
-    /// Owns the constant buffer that shaders changed by <see cref="LegacyShaderPatcher"/> use.
+    /// Owns the constant buffers that shaders changed by <see cref="LegacyShaderPatcher"/> use.
     /// </summary>
     internal static unsafe class D3D11ConstantBuffers
     {
@@ -16,6 +16,9 @@ namespace AssetBundleLoadingTools.Rendering
 
         /// <summary>Updates the constant buffer from the event's data.</summary>
         public const int UpdateEvent = 2;
+
+        /// <summary>Updates the constant buffer for shadows from the event's data, and uses it for everything drawn after this.</summary>
+        public const int SetShadowsEvent = 3;
 
         // Positions in the virtual function tables from d3d11.h
         private const int GetDeviceIndex = 3;
@@ -59,6 +62,7 @@ namespace AssetBundleLoadingTools.Rendering
             GetFunction<GetObjectDelegate>(GetFunctions(device), GetImmediateContextIndex)(device, out IntPtr context);
 
             IntPtr constantBuffer = CreateConstantBuffer(device, StereoConstants.Size);
+            IntPtr shadowConstantBuffer = CreateConstantBuffer(device, ShadowConstants.Size);
 
             IntPtr* contextFunctions = GetFunctions(context);
             UpdateSubresourceDelegate updateSubresource = GetFunction<UpdateSubresourceDelegate>(contextFunctions, UpdateSubresourceIndex);
@@ -73,6 +77,14 @@ namespace AssetBundleLoadingTools.Rendering
                 if (eventId == UpdateEvent)
                 {
                     updateSubresource(context, constantBuffer, 0, IntPtr.Zero, data, 0, 0);
+                    return;
+                }
+
+                if (eventId == SetShadowsEvent)
+                {
+                    updateSubresource(context, shadowConstantBuffer, 0, IntPtr.Zero, data, 0, 0);
+                    IntPtr shadowBuffer = shadowConstantBuffer;
+                    setPixelBuffers(context, ShadowConstants.Slot, 1, &shadowBuffer);
                     return;
                 }
 

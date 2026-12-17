@@ -63,7 +63,7 @@ namespace AssetBundleLoadingTools
         {
             try
             {
-                LegacyShaderSupport.Install(Config.EnableLegacyGrabPass, Config.EnableLegacyLighting, Log.Info, Log.Error);
+                LegacyShaderSupport.Install(Config.EnableLegacyGrabPass, Config.EnableLegacyLighting, Config.EnableLegacyShadows, Log.Info, Log.Error);
                 legacyShaderSupportInstalled = true;
             }
             catch (Exception ex)

@@ -4,5 +4,6 @@
     <toggle-setting text="Enabled" value="EnableLegacyShaderSupport" bind-value="true" apply-on-change="true" hover-hint="Make shaders from older models render in both eyes without multi pass rendering. Requires a restart." />
     <toggle-setting text="Grab Pass" value="EnableLegacyGrabPass" bind-value="true" apply-on-change="true" interactable="~LegacyFeaturesInteractable" hover-hint="Support older shaders that distort or blur what's behind them. This may have a negative performance impact. Requires a restart." />
     <toggle-setting text="Lighting" value="EnableLegacyLighting" bind-value="true" apply-on-change="true" interactable="~LegacyFeaturesInteractable" hover-hint="Light older shaders with Unity's built-in lights. This may have a negative performance impact. Requires a restart." />
+    <toggle-setting text="Shadows" value="EnableLegacyShadows" bind-value="true" apply-on-change="true" interactable="~LegacyShadowsInteractable" hover-hint="Let older shaders cast shadows, and receive shadows from the main light. This may have a negative performance impact. Requires a restart." />
     <text active="~RequiresRestart" color="#FF4040" text="Restart the game to apply your changes" font-size="4" italics="true" align="Center" anchor-min="0 0.5" anchor-max="1 0.5" size-delta="0 7" />
 </settings-container>

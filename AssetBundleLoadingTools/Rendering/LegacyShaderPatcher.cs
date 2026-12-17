@@ -76,6 +76,7 @@ namespace AssetBundleLoadingTools.Rendering
 
         private static readonly int eyeBufferName = Shader.PropertyToID("UnityStereoEyeIndex");
         private static readonly int stereoBufferName = Shader.PropertyToID("UnityStereoGlobals");
+        private static readonly int shadowTextureName = Shader.PropertyToID("_ShadowMapTexture");
 
         // What's different for each eye: constant buffer, name, number of rows, and where it is in ours
         private static readonly (int Buffer, int Name, uint Rows, uint EyeRow)[] eyeConstants =
@@ -105,6 +106,11 @@ namespace AssetBundleLoadingTools.Rendering
             Hull = 3,
             Domain = 4,
         }
+
+        /// <summary>
+        /// Whether shaders should read the main light's shadows from the shadow map, see <see cref="LegacyShadowLookup"/>. Shaders that are already loaded don't change.
+        /// </summary>
+        public static bool PatchShadows { get; set; }
 
         /// <summary>
         /// Patches a shader if it needs to be.
@@ -166,6 +172,11 @@ namespace AssetBundleLoadingTools.Rendering
             result.EyeBuffer = parameters.GetConstantBufferSlot(eyeBufferName);
             if (result.EyeBuffer == null) FindEyeConstants(result, instructions, parameters);
 
+            if (PatchShadows && type == ProgramType.Pixel && parameters.GetTextureSlot(shadowTextureName) is { } shadowTexture && !instructions.Any(i => Opcode(i[0]) == OpDclConstantBuffer && i[2] == ShadowConstants.Slot))
+            {
+                result.ShadowLookups = LegacyShadowLookup.Find(instructions, shadowTexture);
+            }
+
             if (type == ProgramType.Pixel)
             {
                 HashSet<uint> grabTextures = [.. (grabTextureNames ?? []).Select(parameters.GetTextureSlot).OfType<uint>()];
@@ -182,7 +193,7 @@ namespace AssetBundleLoadingTools.Rendering
                 }
             }
 
-            return alwaysPatch || result.GrabLookups.Count > 0 || result.EyeBuffer != null || result.EyeConstants.Count > 0 ? result : null;
+            return alwaysPatch || result.ShadowLookups.Count > 0 || result.GrabLookups.Count > 0 || result.EyeBuffer != null || result.EyeConstants.Count > 0 ? result : null;
         }
 
         /// <summary>
@@ -230,6 +241,9 @@ namespace AssetBundleLoadingTools.Rendering
             /// <summary>Constants that have to be replaced, and their row for an eye in <see cref="StereoConstants"/>.</summary>
             public Dictionary<(uint Slot, uint Row), uint> EyeConstants { get; } = [];
 
+            /// <summary>The instructions that read the main light's shadow, and the input register they get the position from.</summary>
+            public Dictionary<uint[], uint> ShadowLookups { get; set; } = [];
+
             /// <summary>The instructions that read the copy that replaces GrabPass.</summary>
             public HashSet<uint[]> GrabLookups { get; set; } = [];
 
@@ -252,6 +266,7 @@ namespace AssetBundleLoadingTools.Rendering
             private readonly uint eyeOffset;
             private readonly uint instanceId;
             private readonly uint scratch;
+            private readonly uint shadowTemps;
             private readonly uint grabTemps;
             private readonly uint temps;
             private readonly Dictionary<(uint Slot, uint Row), uint> eyeConstants = [];
@@ -273,6 +288,12 @@ namespace AssetBundleLoadingTools.Rendering
                 instanceId = temps++;
                 scratch = temps++;
                 foreach ((uint, uint) constant in analysis.EyeConstants.Keys) eyeConstants[constant] = temps++;
+
+                if (analysis.ShadowLookups.Count > 0)
+                {
+                    shadowTemps = temps;
+                    temps += LegacyShadowLookup.Temps;
+                }
 
                 if (analysis.GrabLookups.Count > 0)
                 {
@@ -336,6 +357,12 @@ namespace AssetBundleLoadingTools.Rendering
                         _ => false,
                     };
 
+                    if (analysis.ShadowLookups.TryGetValue(instruction, out uint input))
+                    {
+                        LegacyShadowLookup.Write(result, instruction, input, eye, shadowTemps);
+                        continue;
+                    }
+
                     if (analysis.GrabLookups.Contains(instruction))
                     {
                         foreach (uint[] replacement in LegacyGrabLookup.Write(instruction, grabTemps)) WriteInstruction(replacement);
@@ -381,6 +408,7 @@ namespace AssetBundleLoadingTools.Rendering
             private void WriteConstantBufferDeclarations()
             {
                 Add(Instruction(OpDclConstantBuffer, 4) | DynamicallyIndexed, ConstantXYZW, StereoConstants.Slot, StereoConstants.Rows);
+                if (analysis.ShadowLookups.Count > 0) Add(Instruction(OpDclConstantBuffer, 4) | DynamicallyIndexed, ConstantXYZW, ShadowConstants.Slot, ShadowConstants.Rows);
             }
 
             private void WriteDeclarations(uint? phase)
