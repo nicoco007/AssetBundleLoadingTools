@@ -9,6 +9,8 @@ namespace AssetBundleLoadingTools.Config
     {
         public virtual bool EnableMultiPassRendering { get; set; } = false;
 
+        public virtual bool EnableLegacyShaderSupport { get; set; } = true;
+
         public virtual void Changed()
         {
             if (OpenXRSettings.Instance != null && OpenXRLoaderBase.Instance != null)

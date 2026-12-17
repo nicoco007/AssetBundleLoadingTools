@@ -4,6 +4,7 @@ A Beat Saber library that adds utilities to alleviate various problems caused by
 # Features
 - Automatically harmony patches `UnityEvent`s to be safe when loaded. If you're maintaining a Beat Saber mod that loads any sort of user-generated AssetBundles, it is **VERY IMPORTANT** you add this library as a dependency to avoid malicious asset bundles from executing code. In Unity 2020+, UnityEvents have [a new field that can be exploited to execute arbitrary code](https://blog.includesecurity.com/2021/06/hacking-unity-games-malicious-unity-game-objects/).
 - A toggle to switch between Single Pass Instanced (SPI) and Multi-Pass XR rendering.
+- Patches compiled shaders made for the built-in render pipeline as they're loaded so they render in both eyes with SPI, without changing the asset bundles. This depends on the exact version of Unity, so it stops working when the game updates Unity until this library is updated too.
 - Utilities to help load asset bundles using [C#'s task-based asynchronous pattern (`async`/`await`)](https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap).
 
 # Usage

@@ -28,5 +28,11 @@ namespace AssetBundleLoadingTools.UI
             get => Plugin.Config.EnableMultiPassRendering;
             set => Plugin.Config.EnableMultiPassRendering = value;
         }
+
+        internal bool EnableLegacyShaderSupport
+        {
+            get => Plugin.Config.EnableLegacyShaderSupport;
+            set => Plugin.Config.EnableLegacyShaderSupport = value;
+        }
     }
 }
