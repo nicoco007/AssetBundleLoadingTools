@@ -11,6 +11,8 @@ namespace AssetBundleLoadingTools.Config
 
         public virtual bool EnableLegacyShaderSupport { get; set; } = true;
 
+        public virtual bool EnableLegacyGrabPass { get; set; } = false;
+
         public virtual void Changed()
         {
             if (OpenXRSettings.Instance != null && OpenXRLoaderBase.Instance != null)

@@ -1,10 +1,11 @@
 ﻿using BeatSaberMarkupLanguage.Settings;
 using System;
+using System.ComponentModel;
 using Zenject;
 
 namespace AssetBundleLoadingTools.UI
 {
-    internal class SettingsHost : IInitializable, IDisposable
+    internal class SettingsHost : IInitializable, IDisposable, INotifyPropertyChanged
     {
         private readonly BSMLSettings bsmlSettings;
 
@@ -12,6 +13,8 @@ namespace AssetBundleLoadingTools.UI
         {
             this.bsmlSettings = bsmlSettings;
         }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         public void Initialize()
         {
@@ -32,7 +35,29 @@ namespace AssetBundleLoadingTools.UI
         internal bool EnableLegacyShaderSupport
         {
             get => Plugin.Config.EnableLegacyShaderSupport;
-            set => Plugin.Config.EnableLegacyShaderSupport = value;
+            set
+            {
+                Plugin.Config.EnableLegacyShaderSupport = value;
+                NotifyPropertyChanged(nameof(LegacyFeaturesInteractable));
+                NotifyPropertyChanged(nameof(EnableLegacyGrabPass));
+            }
+        }
+
+        // The toggles below show as off while they don't apply, but the saved settings are kept so they come back when they apply again.
+        internal bool EnableLegacyGrabPass
+        {
+            get => LegacyFeaturesInteractable && Plugin.Config.EnableLegacyGrabPass;
+            set
+            {
+                if (LegacyFeaturesInteractable) Plugin.Config.EnableLegacyGrabPass = value;
+            }
+        }
+
+        internal bool LegacyFeaturesInteractable => Plugin.Config.EnableLegacyShaderSupport;
+
+        private void NotifyPropertyChanged(string propertyName)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
     }
 }

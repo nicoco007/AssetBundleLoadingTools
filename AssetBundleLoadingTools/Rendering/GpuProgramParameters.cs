@@ -4,16 +4,19 @@
     /// Reads the native class of the same name, which has the names of what a compiled shader uses and where the shader expects it.
     /// </summary>
     /// <remarks>
-    /// See D3D11CommonShader::ApplyGpuProgram, and the constructor of GpuProgramParameters::ConstantBuffer.
+    /// See D3D11CommonShader::ApplyGpuProgram, GpuProgramParameters::AddTextureParam, and the constructor of GpuProgramParameters::ConstantBuffer.
     /// </remarks>
     internal readonly unsafe struct GpuProgramParameters(byte* pointer)
     {
+        private const int TexturesOffset = 0x30;
         private const int ConstantBuffersOffset = 0xB0;
 
         // core::vector
         private const int VectorSizeOffset = 0x10;
 
         // Everything starts with the name
+        private const int TextureSize = 0x14;
+        private const int TextureSlotOffset = 0x4;
         private const int ConstantBufferSize = 0x68;
         private const int ConstantBufferValuesOffset = 0x8;
         private const int ConstantBufferSlotOffset = 0x4C;
@@ -21,6 +24,9 @@
         private const int ValuePositionOffset = 0x4;
 
         private const int RowSize = 16;
+
+        /// <param name="name">The name from <see cref="UnityEngine.Shader.PropertyToID"/>.</param>
+        public uint? GetTextureSlot(int name) => GetSlot(Find(pointer + TexturesOffset, TextureSize, name), TextureSlotOffset);
 
         /// <param name="name">The name from <see cref="UnityEngine.Shader.PropertyToID"/>.</param>
         public uint? GetConstantBufferSlot(int name) => GetSlot(Find(pointer + ConstantBuffersOffset, ConstantBufferSize, name), ConstantBufferSlotOffset);

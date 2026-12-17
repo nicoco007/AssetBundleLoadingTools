@@ -35,7 +35,7 @@
     <Reference Include="Rendering" Publicize="True" />
     <Reference Include="SiraUtil" />
     <Reference Include="Unity.RenderPipelines.Core.Runtime" Publicize="True" />
-    <Reference Include="Unity.RenderPipelines.Universal.Runtime" />
+    <Reference Include="Unity.RenderPipelines.Universal.Runtime" Publicize="True" />
     <Reference Include="Unity.TextMeshPro" />
     <Reference Include="Unity.XR.Management" />
     <Reference Include="Unity.XR.OpenXR" Publicize="True" />

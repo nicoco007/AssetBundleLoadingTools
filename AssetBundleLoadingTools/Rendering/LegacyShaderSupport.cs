@@ -5,6 +5,7 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.Universal.Internal;
 
 namespace AssetBundleLoadingTools.Rendering
@@ -28,14 +29,18 @@ namespace AssetBundleLoadingTools.Rendering
         private static readonly Harmony harmony = new("com.legoandmars.assetbundleloadingtools.legacyshaders");
         private static readonly List<ShaderTagId> lightModes = [];
 
+        private static LegacyGrabPass? opaqueGrabPass;
+        private static LegacyGrabPass? transparentGrabPass;
+        private static Camera? grabPassCamera;
         private static bool usedSinglePass;
 
         /// <summary>
         /// Starts patching shaders. Those that are already loaded don't change, so this should be called as early as possible.
         /// </summary>
+        /// <param name="enableGrabPass">Whether to support shaders that use GrabPass.</param>
         /// <param name="logInfo">Logs information.</param>
         /// <param name="logError">Logs an error.</param>
-        public static void Install(Action<string> logInfo, Action<string> logError)
+        public static void Install(bool enableGrabPass, Action<string> logInfo, Action<string> logError)
         {
             if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11) throw new NotSupportedException($"{SystemInfo.graphicsDeviceType} isn't supported");
 
@@ -49,6 +54,13 @@ namespace AssetBundleLoadingTools.Rendering
             harmony.Patch(GetMethod(typeof(XRPass), "StopSinglePass", commandBuffer), postfix: GetPatch(nameof(StopSinglePassPostfix)));
             harmony.Patch(GetMethod(typeof(DrawObjectsPass), "InitRendererLists"), prefix: GetPatch(nameof(InitRendererListsPrefix)), finalizer: GetPatch(nameof(InitRendererListsFinalizer)));
 
+            if (enableGrabPass)
+            {
+                opaqueGrabPass = new LegacyGrabPass(true);
+                transparentGrabPass = new LegacyGrabPass(false);
+                RenderPipelineManager.beginCameraRendering += EnqueueGrabPass;
+            }
+
             GameObject gameObject = new("AssetBundleLoadingTools " + nameof(StatusLogger));
             UnityEngine.Object.DontDestroyOnLoad(gameObject);
             StatusLogger logger = gameObject.AddComponent<StatusLogger>();
@@ -58,6 +70,7 @@ namespace AssetBundleLoadingTools.Rendering
 
         public static void Uninstall()
         {
+            RenderPipelineManager.beginCameraRendering -= EnqueueGrabPass;
             harmony.UnpatchSelf();
             GpuProgramHook.Uninstall();
             LightModeTable.Uninstall();
@@ -66,7 +79,7 @@ namespace AssetBundleLoadingTools.Rendering
         /// <summary>
         /// Gets the render queues that a pass should draw. Materials can have a higher one than what Unity says is the maximum, and the built-in render pipeline draws them.
         /// </summary>
-        private static RenderQueueRange GetRenderQueueRange(FilteringSettings filteringSettings)
+        public static RenderQueueRange GetRenderQueueRange(FilteringSettings filteringSettings)
         {
             RenderQueueRange range = filteringSettings.renderQueueRange;
             if (range.upperBound == RenderQueueRange.maximumBound) range.m_UpperBound = int.MaxValue;
@@ -95,14 +108,9 @@ namespace AssetBundleLoadingTools.Rendering
 
             usedSinglePass = true;
             cmd.EnableShaderKeyword(StereoKeyword);
-            ResetStereoScaleOffset(cmd);
+            cmd.SetGlobalVectorArray(stereoScaleOffsetName, stereoScaleOffset);
             cmd.IssuePluginEventAndData(D3D11ConstantBuffers.RenderEvent, D3D11ConstantBuffers.BindEvent, IntPtr.Zero);
         }
-
-        /// <summary>
-        /// Makes each eye use the whole screen in shaders made for the old single pass stereo.
-        /// </summary>
-        public static void ResetStereoScaleOffset(CommandBuffer cmd) => cmd.SetGlobalVectorArray(stereoScaleOffsetName, stereoScaleOffset);
 
         private static void StopSinglePassPostfix(XRPass __instance, CommandBuffer cmd)
         {
@@ -112,15 +120,21 @@ namespace AssetBundleLoadingTools.Rendering
             cmd.IssuePluginEventAndData(D3D11ConstantBuffers.RenderEvent, D3D11ConstantBuffers.UnbindEvent, IntPtr.Zero);
         }
 
-        private static void InitRendererListsPrefix(ref List<ShaderTagId> ___m_ShaderTagIdList, ref FilteringSettings ___m_FilteringSettings, out List<ShaderTagId> __state)
+        private static void InitRendererListsPrefix(ref List<ShaderTagId> ___m_ShaderTagIdList, ref FilteringSettings ___m_FilteringSettings, UniversalCameraData cameraData, bool ___m_IsOpaque, out List<ShaderTagId> __state)
         {
             ___m_FilteringSettings.renderQueueRange = GetRenderQueueRange(___m_FilteringSettings);
 
             __state = ___m_ShaderTagIdList;
             lightModes.Clear();
-            lightModes.AddRange(___m_ShaderTagIdList);
-            AddMissing(LightModeTable.Forward.Original);
-            AddMissing(LightModeTable.Forward.Repeated);
+
+            if (!LegacyGrabPass.IsDrawing)
+            {
+                lightModes.AddRange(___m_ShaderTagIdList);
+                AddMissing(LightModeTable.Forward.Original);
+                AddMissing(LightModeTable.Forward.Repeated);
+            }
+
+            if (DrawsGrabPassShaders(cameraData, ___m_IsOpaque)) AddMissing(LightModeTable.Forward.GrabPass);
 
             ___m_ShaderTagIdList = lightModes;
         }
@@ -133,6 +147,21 @@ namespace AssetBundleLoadingTools.Rendering
             {
                 if (!lightModes.Contains(lightMode)) lightModes.Add(lightMode);
             }
+        }
+
+        /// <summary>
+        /// Whether a URP pass should draw the shaders that use GrabPass. Opaque ones are drawn separately by <see cref="LegacyGrabPass"/>.
+        /// </summary>
+        private static bool DrawsGrabPassShaders(UniversalCameraData cameraData, bool opaque) => !opaque || LegacyGrabPass.IsDrawing || cameraData.camera != grabPassCamera;
+
+        private static void EnqueueGrabPass(ScriptableRenderContext context, Camera camera)
+        {
+            grabPassCamera = null;
+            if (camera.cameraType != CameraType.Game || !camera.TryGetComponent(out UniversalAdditionalCameraData cameraData) || cameraData.renderType != CameraRenderType.Base || cameraData.scriptableRenderer is not UniversalRenderer) return;
+
+            grabPassCamera = camera;
+            cameraData.scriptableRenderer.EnqueuePass(opaqueGrabPass);
+            cameraData.scriptableRenderer.EnqueuePass(transparentGrabPass);
         }
 
         /// <summary>
