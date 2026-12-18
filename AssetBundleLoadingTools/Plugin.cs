@@ -43,6 +43,7 @@ namespace AssetBundleLoadingTools
             zenjector.Install<MainMenuInstaller>(Location.Menu);
 
             if (Config.EnableLegacyShaderSupport) InstallLegacyShaderSupport();
+            else InstallLegacyShaderAnalysis();
         }
 
         [OnStart]
@@ -69,6 +70,22 @@ namespace AssetBundleLoadingTools
             catch (Exception ex)
             {
                 Log.Error("Failed to enable legacy shader support");
+                Log.Error(ex);
+                LegacyShaderSupport.Uninstall();
+            }
+        }
+
+        // So that mods can still tell which shaders need legacy shader support
+        private void InstallLegacyShaderAnalysis()
+        {
+            try
+            {
+                LegacyShaderSupport.InstallAnalysis();
+                legacyShaderSupportInstalled = true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Failed to watch for legacy shaders");
                 Log.Error(ex);
                 LegacyShaderSupport.Uninstall();
             }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
+using AssetBundleLoadingTools.Models.Shaders;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -41,6 +42,11 @@ namespace AssetBundleLoadingTools.Rendering
         private static bool usedSinglePass;
 
         /// <summary>
+        /// Gets the parts that are working.
+        /// </summary>
+        public static LegacyShaderFeatures EnabledFeatures { get; private set; }
+
+        /// <summary>
         /// Starts patching shaders. Those that are already loaded don't change, so this should be called as early as possible.
         /// </summary>
         /// <param name="enableGrabPass">Whether to support shaders that use GrabPass.</param>
@@ -55,7 +61,7 @@ namespace AssetBundleLoadingTools.Rendering
             LegacyShaderPatcher.PatchShadows = enableLighting && enableShadows;
             D3D11ConstantBuffers.Create(Texture2D.whiteTexture.GetNativeTexturePtr());
             GpuProgramHook.Install();
-            LightModeTable.Install();
+            LightModeTable.Install(true);
 
             Type[] commandBuffer = [typeof(CommandBuffer)];
             harmony.Patch(GetMethod(typeof(XRBuiltinShaderConstants), "SetBuiltinShaderConstants", commandBuffer), postfix: GetPatch(nameof(SetConstantsPostfix)));
@@ -94,10 +100,25 @@ namespace AssetBundleLoadingTools.Rendering
             StatusLogger logger = gameObject.AddComponent<StatusLogger>();
             logger.LogInfo = logInfo;
             logger.LogError = logError;
+
+            EnabledFeatures = LegacyShaderFeatures.LegacyShaderSupport
+                | (enableGrabPass ? LegacyShaderFeatures.GrabPass : 0)
+                | (enableLighting ? LegacyShaderFeatures.Lighting : 0)
+                | (enableLighting && enableShadows ? LegacyShaderFeatures.Shadows : 0);
+        }
+
+        /// <summary>
+        /// Only finds what shaders need, for <see cref="Utilities.LegacyShaders"/>, without changing them.
+        /// </summary>
+        public static void InstallAnalysis()
+        {
+            if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Direct3D11) throw new NotSupportedException($"{SystemInfo.graphicsDeviceType} isn't supported");
+            LightModeTable.Install(false);
         }
 
         public static void Uninstall()
         {
+            EnabledFeatures = LegacyShaderFeatures.None;
             RenderPipelineManager.beginCameraRendering -= EnqueueGrabPass;
             RenderPipelineManager.beginCameraRendering -= EnqueueMainLightPass;
             harmony.UnpatchSelf();

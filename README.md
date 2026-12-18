@@ -55,6 +55,22 @@ Transparent objects do not receive shadows. Objects do not receive shadows from 
 - It cannot change shaders that the game loaded before this library started.
 - If it cannot change a compiled shader, it uses the initial shader and writes any error to the log.
 
+### API
+Mods can use `LegacyShaders` to find which parts a shader must have. This also operates when legacy shader support is off.
+```csharp
+using AssetBundleLoadingTools.Utilities;
+
+// This returns false if the library did not see the game load the shader.
+if (LegacyShaders.TryGetInfo(material.shader, out var info) && !info.IsSupported)
+{
+    // info.RequiredFeatures contains the parts that the shader must have.
+    // info.MissingFeatures contains the required parts that are off.
+}
+
+// This gives one result for all materials on the renderers of an object.
+var objectInfo = LegacyShaders.GetInfo(gameObject, out var unknownShaders);
+```
+
 # Usage
 > [!IMPORTANT]
 > The public `ShaderRepair` API is retained for downstream compatibility after the transition from BiRP to URP. The current implementation does not replace shaders; until a URP-compatible solution is implemented, `AllShadersReplaced` is `false` and `MissingShaderNames` contains the names of the shaders encountered.

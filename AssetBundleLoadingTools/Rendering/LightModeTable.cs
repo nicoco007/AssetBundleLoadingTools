@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using AssetBundleLoadingTools.Models.Shaders;
 using MonoMod.RuntimeDetour;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -12,7 +13,7 @@ namespace AssetBundleLoadingTools.Rendering
     /// Makes it possible to draw all the passes of a shader in scriptable render pipelines. By default, Unity only draws the first pass with each
     /// LightMode, even if it's a GrabPass, which can't be drawn and logs an error every time. This skips GrabPasses and gives the other passes their own
     /// LightModes, see <see cref="LightModeGroup"/>. Also finds the textures that GrabPasses write to. Many shaders have GrabPasses that nothing reads,
-    /// those are drawn like shaders without one.
+    /// those are drawn like shaders without one. Finally, it finds what each shader needs, see <see cref="LoadedShaders"/>.
     /// </summary>
     /// <remarks>
     /// Each subshader has a table with the pass to draw for each LightMode, which is only filled when the shader is loaded. There's no API for it so this
@@ -65,7 +66,11 @@ namespace AssetBundleLoadingTools.Rendering
         // Replaced rather than changed, since shaders can be loaded on other threads
         private static volatile Dictionary<int, int> textureNames = [];
 
+        private static readonly HashSet<int> legacyLightModes = [.. new[] { "Always", "ForwardBase", "ForwardAdd", "Vertex" }.Select(l => new ShaderTagId(l).m_Id)];
+        private static readonly int shadowCasterLightMode = new ShaderTagId("ShadowCaster").m_Id;
+
         private static NativeHook? hook;
+        private static bool editShaders;
         private static delegate* unmanaged[Cdecl]<byte*, void> grow;
         private static delegate* unmanaged[Cdecl]<int*, IntPtr> getName;
 
@@ -82,7 +87,11 @@ namespace AssetBundleLoadingTools.Rendering
         /// <summary>The LightModes of passes that are drawn for each additional light.</summary>
         public static LightModeGroup ForwardAdd { get; } = new("Legacy ForwardAdd", 3, "ForwardAdd");
 
-        public static void Install()
+        /// <summary>
+        /// Starts watching shaders being loaded.
+        /// </summary>
+        /// <param name="editShaders">Whether to change shaders, or only find what they need, see <see cref="LoadedShaders"/>.</param>
+        public static void Install(bool editShaders)
         {
             grow = (delegate* unmanaged[Cdecl]<byte*, void>)UnityPlayer.GetAddress(GrowOffset);
             getName = (delegate* unmanaged[Cdecl]<int*, IntPtr>)UnityPlayer.GetAddress(GetNameOffset);
@@ -90,6 +99,7 @@ namespace AssetBundleLoadingTools.Rendering
             ShaderBinaryData.Install();
             AddTextureName(defaultTextureName);
 
+            LightModeTable.editShaders = editShaders;
             hook = UnityPlayer.Hook(AwakeFromLoadOffset, (AwakeFromLoadHook)AwakeFromLoad);
         }
 
@@ -133,18 +143,33 @@ namespace AssetBundleLoadingTools.Rendering
 
             byte** subshaders = *(byte***)(data + SubshadersOffset);
             long subshaderCount = *(long*)(data + SubshaderCountOffset);
+            Requirements requirements = default;
 
-            // The subshaders of the fallback shader are after the shader's own, and were checked when it was loaded
+            // The subshaders of the fallback shader are after the shader's own. Those are only used to cast shadows, and were checked when it was loaded
             int ownCount = scan?.ReadsGrabPass.Length ?? (int)subshaderCount;
-            for (int i = 0; i < subshaderCount; i++) UpdateSubshader(subshaders[i], i >= ownCount || scan == null || scan.ReadsGrabPass[i]);
+            for (int i = 0; i < subshaderCount; i++) UpdateSubshader(subshaders[i], i >= ownCount || scan == null || scan.ReadsGrabPass[i], i >= ownCount, ref requirements);
 
-            if (scan != null)
+            // Programs that don't support single pass instanced rendering are only drawn in one eye
+            bool isLegacy = requirements.HasLegacyPasses || scan == null || !scan.SupportsStereoInstancing;
+            LegacyShaderFeatures required = LegacyShaderFeatures.None;
+
+            if (isLegacy)
+            {
+                required |= LegacyShaderFeatures.LegacyShaderSupport;
+                if (requirements.UsesGrabPass) required |= LegacyShaderFeatures.GrabPass;
+                if (requirements.HasForwardAdd || scan == null || !scan.IsComplete || scan.ReadsLights) required |= LegacyShaderFeatures.Lighting;
+                if (requirements.HasShadowCaster || scan == null || !scan.IsComplete || scan.ReadsShadowMap) required |= LegacyShaderFeatures.Shadows | LegacyShaderFeatures.Lighting;
+            }
+
+            LoadedShaders.Set((IntPtr)shader, required, editShaders && isLegacy);
+
+            if (editShaders && scan != null)
             {
                 foreach ((Guid checksum, string[] textures) in scan.GrabPrograms) LegacyGrabLookup.AddProgram(checksum, [.. textures.Select(Shader.PropertyToID)]);
             }
         }
 
-        private static void UpdateSubshader(byte* subshader, bool readsGrabPass)
+        private static void UpdateSubshader(byte* subshader, bool readsGrabPass, bool isFallback, ref Requirements requirements)
         {
             byte** passes = *(byte***)(subshader + PassesOffset);
             int passCount = *(int*)(subshader + PassCountOffset);
@@ -152,12 +177,26 @@ namespace AssetBundleLoadingTools.Rendering
 
             for (int i = 0; i < passCount; i++)
             {
-                if (!IsGrabPass(passes, i)) continue;
-                int textureName = *(int*)(GetPass(passes, i) + TextureNameOffset);
-                grabTextures.Add(textureName != NoTextureName ? textureName : defaultTextureName);
+                if (IsGrabPass(passes, i))
+                {
+                    int textureName = *(int*)(GetPass(passes, i) + TextureNameOffset);
+                    grabTextures.Add(textureName != NoTextureName ? textureName : defaultTextureName);
+                    continue;
+                }
+
+                // URP only draws the first pass with each LightMode, and doesn't know those of the built-in render pipeline
+                int lightMode = GetLightMode(passes, i);
+                if (lightMode == shadowCasterLightMode) requirements.HasShadowCaster = true;
+                if (isFallback) continue;
+                if (legacyLightModes.Contains(lightMode) || IsRepeated(passes, i, lightMode)) requirements.HasLegacyPasses = true;
+                if (ForwardAdd.Contains(lightMode)) requirements.HasForwardAdd = true;
             }
 
             bool usesGrabPass = grabTextures.Count > 0 && readsGrabPass;
+            if (!isFallback && grabTextures.Count > 0) requirements.HasLegacyPasses = true;
+            if (!isFallback && usesGrabPass) requirements.UsesGrabPass = true;
+            if (!editShaders) return;
+
             if (usesGrabPass)
             {
                 grabTextures.ForEach(AddTextureName);
@@ -269,5 +308,16 @@ namespace AssetBundleLoadingTools.Rendering
         private static bool IsGrabPass(byte** passes, int pass) => *(int*)(GetPass(passes, pass) + PassTypeOffset) == GrabPassType;
 
         private static byte* GetPass(byte** passes, int pass) => passes[pass * PassStride];
+
+        /// <summary>
+        /// What the subshaders of a shader have.
+        /// </summary>
+        private struct Requirements
+        {
+            public bool HasLegacyPasses;
+            public bool UsesGrabPass;
+            public bool HasForwardAdd;
+            public bool HasShadowCaster;
+        }
     }
 }
