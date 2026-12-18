@@ -13,6 +13,13 @@ namespace AssetBundleLoadingTools.Rendering
     {
         private const string DefaultGrabTextureName = "_GrabTexture";
 
+        // What the shader reads, see LegacyLight, LegacyMainLightPass, and LegacyShadowPass
+        private static readonly byte[][] lightNames = [.. new[] { "_LightColor0", "_WorldSpaceLightPos0", "unity_WorldToLight", "_LightTexture0", "_LightTextureB0", "glstate_lightmodel_ambient" }.Select(Encoding.ASCII.GetBytes)];
+        private static readonly byte[] shadowMapName = Encoding.ASCII.GetBytes("_ShadowMapTexture");
+
+        // In the signatures of programs made for single pass instanced rendering
+        private static readonly byte[] sliceSemantic = Encoding.ASCII.GetBytes("SV_RenderTargetArrayIndex\0");
+
         private static readonly byte[] dxbcMagic = Encoding.ASCII.GetBytes("DXBC");
         private const int DxbcChecksumOffset = 4;
         private const int DxbcChecksumSize = 16;
@@ -23,6 +30,15 @@ namespace AssetBundleLoadingTools.Rendering
 
         /// <summary>Whether all the compiled programs could be read. The rest is a guess for those that couldn't.</summary>
         public bool IsComplete { get; private set; }
+
+        /// <summary>Whether a program supports single pass instanced rendering. Unity picks those when rendering in stereo.</summary>
+        public bool SupportsStereoInstancing { get; private set; }
+
+        /// <summary>Whether a program uses the lights of the built-in render pipeline.</summary>
+        public bool ReadsLights { get; private set; }
+
+        /// <summary>Whether a program receives the main light's shadows like in the built-in render pipeline.</summary>
+        public bool ReadsShadowMap { get; private set; }
 
         /// <summary>Whether each subshader has a program that reads the texture of one of its GrabPasses. Those of the fallback shader aren't included.</summary>
         public bool[] ReadsGrabPass { get; private set; } = [];
@@ -47,6 +63,10 @@ namespace AssetBundleLoadingTools.Rendering
 
             result.IsComplete = new ShaderBinaryData(shader).ForEach(program =>
             {
+                if (!result.SupportsStereoInstancing && program.IndexOf(sliceSemantic) >= 0) result.SupportsStereoInstancing = true;
+                if (!result.ReadsLights && ContainsAnyName(program, lightNames)) result.ReadsLights = true;
+                if (!result.ReadsShadowMap && ContainsName(program, shadowMapName)) result.ReadsShadowMap = true;
+
                 List<string>? read = null;
                 for (int i = 0; i < grabTextures.Length; i++)
                 {
@@ -71,6 +91,16 @@ namespace AssetBundleLoadingTools.Rendering
         /// Gets the checksum of a DXBC container, which tells programs apart.
         /// </summary>
         public static Guid GetChecksum(ReadOnlySpan<byte> dxbc) => MemoryMarshal.Read<Guid>(dxbc.Slice(DxbcChecksumOffset, DxbcChecksumSize));
+
+        private static bool ContainsAnyName(ReadOnlySpan<byte> program, byte[][] names)
+        {
+            foreach (byte[] name in names)
+            {
+                if (ContainsName(program, name)) return true;
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// Whether a program uses something with that name. Names are stored after their length, like Unity stores all strings.
