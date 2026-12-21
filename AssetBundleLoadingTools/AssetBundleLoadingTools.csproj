@@ -54,11 +54,11 @@
   </ItemGroup>
     
   <ItemGroup>
-    <PackageReference Include="BSIPA.AssemblyPublicizer.MSBuild" Version="0.5.2">
+    <PackageReference Include="BSIPA.AssemblyPublicizer.MSBuild" Version="0.6.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="nicoco007.BeatSaberModdingTools.Tasks" Version="0.1.0">
+    <PackageReference Include="nicoco007.BeatSaberModdingTools.Tasks" Version="0.2.2">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
